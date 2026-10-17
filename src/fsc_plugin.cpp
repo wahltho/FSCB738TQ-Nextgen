@@ -172,6 +172,7 @@ std::string g_coexistenceReason = "peer_missing";
 std::string g_lastCoexistenceKey;
 std::chrono::steady_clock::time_point g_nextCoexistencePollDue{};
 std::ofstream g_fileLog;
+std::unordered_set<std::string> g_logPathsOpenedThisLoad;
 std::mutex g_logMutex;
 struct EmbeddedHostConfigState {
     bool embeddedMode = false;
@@ -2997,6 +2998,41 @@ void logLine(const std::string& msg) {
     }
 }
 
+static std::string previousLogPath(const std::string& logPath) {
+    std::filesystem::path path(logPath);
+    const std::string extension = path.extension().string();
+    path.replace_filename(path.stem().string() + ".previous" + extension);
+    return path.string();
+}
+
+struct LogSessionOpenPlan {
+    bool truncateCurrent = true;
+    std::string message;
+};
+
+static LogSessionOpenPlan prepareFirstLogOpen(const std::string& logPath) {
+    std::error_code ec;
+    if (!std::filesystem::exists(logPath, ec)) {
+        if (ec) {
+            return {false, "Warning: could not inspect existing logfile " + logPath + ": " + ec.message() +
+                               "; continuing without truncation"};
+        }
+        return {};
+    }
+
+    const std::string previousPath = previousLogPath(logPath);
+    std::filesystem::copy_file(
+        logPath,
+        previousPath,
+        std::filesystem::copy_options::overwrite_existing,
+        ec);
+    if (ec) {
+        return {false, "Warning: could not preserve previous logfile at " + previousPath + ": " +
+                           ec.message() + "; continuing without truncation"};
+    }
+    return {true, "Previous logfile preserved at " + previousPath};
+}
+
 static void openLogFileFromPrefs() {
     if (g_fileLog.is_open()) {
         g_fileLog.close();
@@ -3010,11 +3046,18 @@ static void openLogFileFromPrefs() {
     std::string logPath = makePluginPath("Resources/plugins/" + std::string(PLUGIN_DIR) + "/log/" + g_prefs.logfileName);
     std::error_code ec;
     std::filesystem::create_directories(std::filesystem::path(logPath).parent_path(), ec);
-    g_fileLog.open(logPath, std::ios::app);
+    const bool firstOpenForPath = g_logPathsOpenedThisLoad.find(logPath) == g_logPathsOpenedThisLoad.end();
+    const LogSessionOpenPlan plan = firstOpenForPath ? prepareFirstLogOpen(logPath) : LogSessionOpenPlan{};
+    const std::ios::openmode mode = firstOpenForPath && plan.truncateCurrent ? std::ios::trunc : std::ios::app;
+    g_fileLog.open(logPath, mode);
     if (!g_fileLog.is_open()) {
         logLine("Warning: could not open logfile " + logPath);
     } else {
+        g_logPathsOpenedThisLoad.insert(logPath);
         logLine("Logfile opened at " + logPath);
+        if (!plan.message.empty()) {
+            logLine(plan.message);
+        }
     }
 }
 
@@ -7296,8 +7339,8 @@ static void fscPluginStartCommon(bool registerFlightLoop) {
     }
 #endif
     g_prefs = loadPrefs();
-    logLine("Prefs loaded from " + getPrefsPath());
     openLogFileFromPrefs();
+    logLine("Prefs loaded from " + getPrefsPath());
     openRawLogFromPrefs();
     logLine(std::string("Plugin version ") + kPluginVersion);
     logFscSettings();

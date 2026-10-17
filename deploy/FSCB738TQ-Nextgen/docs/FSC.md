@@ -41,6 +41,8 @@ Menus:
 
 ## Logging
 - Prefs: `log.enabled=1`, `log.file=fscb738tq_nextgen.log`.
+- The main log starts fresh for each plugin load and keeps one previous session as
+  `fscb738tq_nextgen.previous.log`; a preferences reload continues the current-session log.
 - With `fsc.debug=1`, the plugin:
   - Captures 10s of RAW serial bytes on connect (`FSC RAW: ...`).
   - Logs reverser mapping: `FSC DBG: rev1 raw=34 mapped=1.00 min=17 max=34`.

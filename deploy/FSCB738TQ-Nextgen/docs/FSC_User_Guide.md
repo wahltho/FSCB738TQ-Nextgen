@@ -108,6 +108,8 @@ Use these only if you need to fine-tune motor behavior. Incorrect values can cau
 ### 4.5 Logging
 - `log.enabled=1|0` (defaults to 1)
 - `log.file=fscb738tq_nextgen.log`
+- The main log starts fresh for each plugin load and preserves the preceding log as
+  `fscb738tq_nextgen.previous.log`. Reloading preferences keeps the current-session log.
 - `fsc.raw_log=0|1` (continuous raw serial log; rotates at ~5MB, keeps 3 backups)
 
 ### 4.6 Aircraft profiles (schema and usage)
