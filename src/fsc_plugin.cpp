@@ -3277,9 +3277,7 @@ static void openRawLogFromPrefs() {
     g_fscRawLogLineBytes = 0;
     g_fscRawLogLineDir = RawLogDir::None;
 
-    if (embeddedHostOwnsLogging()) {
-        return;
-    }
+    // Main-log ownership does not cover this separate serial capture file.
     if (!g_prefs.fsc.rawLog) {
         return;
     }

@@ -111,6 +111,8 @@ Use these only if you need to fine-tune motor behavior. Incorrect values can cau
 - The main log starts fresh for each plugin load and preserves the preceding log as
   `fscb738tq_nextgen.previous.log`. Reloading preferences keeps the current-session log.
 - `fsc.raw_log=0|1` (continuous raw serial log; rotates at ~5MB, keeps 3 backups)
+- Raw capture is independent of the main logger and `fsc.debug`. Its filename adds
+  `_raw` before the main log's extension, for example `fscb738tq_nextgen_raw.log`.
 
 ### 4.6 Aircraft profiles (schema and usage)
 Profile files (JSON) define aircraft-specific mappings (datarefs/commands) for the FSC throttle quadrant.
