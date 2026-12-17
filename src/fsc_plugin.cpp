@@ -65,6 +65,7 @@
 #include <cctype>
 
 #include "plugin_utils.h"
+#include "fsc_throttle_takeover.h"
 
 namespace {
 
@@ -318,6 +319,8 @@ struct FscState {
     int reverser2 = -1;
     int throttle1 = -1;
     int throttle2 = -1;
+    std::array<uint64_t, 2> throttleSequence{};
+    uint64_t connectionGeneration = 0;
     int flaps = -1;
     int speedbrake = -1;
 };
@@ -1239,6 +1242,19 @@ struct FscAircraftReadinessProbe {
 };
 
 static FscProfileRuntime g_fscProfileRuntime{};
+struct FscTakeoverBindings {
+    bool selected = false;
+    bool valid = false;
+    XPLMDataRef speedMode = nullptr;
+    XPLMDataRef cfy = nullptr;
+    XPLMDataRef propMode = nullptr;
+    XPLMDataRef nativeAxes = nullptr;
+    std::array<XPLMDataRef, 2> lever{};
+    std::array<XPLMDataRef, 2> axis{};
+    XPLMDataRef actuator = nullptr;
+};
+static FscTakeoverBindings g_fscTakeoverBindings;
+static fsc::ThrottleTakeover g_fscTakeover;
 static std::array<FscSwitchState, static_cast<size_t>(FscSwitchId::Count)> g_fscSwitchState{};
 static std::atomic<bool> g_fscProfileActive{false};
 static std::atomic<bool> g_fscProfileValid{false};
@@ -3470,6 +3486,75 @@ static void bindActions(std::vector<FscAction>& actions,
     }
 }
 
+static void bindFscTakeover(bool logMissing) {
+    auto& bindings = g_fscTakeoverBindings;
+    bindings = {};
+    if (g_prefs.fsc.type == Prefs::FscType::Motorized ||
+        !profileLooksLikeZibo(g_fscProfileRuntime, g_fscProfilePath) ||
+        !isZiboCompatiblePluginLoaded()) {
+        return;
+    }
+
+    const auto& follow = g_fscProfileRuntime.motorized.throttleFollow;
+    if (follow.lockDatarefPath != "laminar/B738/autopilot/lock_throttle" ||
+        follow.armDatarefPath != "laminar/B738/autopilot/autothrottle_arm_pos") {
+        return;
+    }
+    constexpr std::array<FscAxisId, 2> axes{FscAxisId::Throttle1, FscAxisId::Throttle2};
+    constexpr std::array<const char*, 2> axisPaths{
+        "laminar/B738/axis/throttle1", "laminar/B738/axis/throttle2"
+    };
+    for (std::size_t i = 0; i < axes.size(); ++i) {
+        const auto& map = g_fscProfileRuntime.axes[static_cast<std::size_t>(axes[i])];
+        if (!map.defined || map.targetMin != 0 || map.targetMax != 1 || map.targets.size() != 2) {
+            return;
+        }
+        bool haveAxis = false;
+        bool haveActuator = false;
+        for (const auto& target : map.targets) {
+            if (target.path == axisPaths[i] && target.index < 0) {
+                haveAxis = true;
+                bindings.axis[i] = target.dataref;
+            } else if (target.path == "sim/cockpit2/engine/actuators/throttle_ratio" &&
+                       target.index == static_cast<int>(i)) {
+                haveActuator = true;
+                bindings.actuator = target.dataref;
+            }
+        }
+        if (!haveAxis || !haveActuator) {
+            return;
+        }
+    }
+
+    bindings.selected = true;
+    bindings.speedMode = XPLMFindDataRef("laminar/B738/autopilot/speed_mode");
+    bindings.cfy = XPLMFindDataRef("laminar/B738/cfy_enable");
+    bindings.propMode = XPLMFindDataRef("sim/cockpit2/engine/actuators/prop_mode");
+    bindings.nativeAxes = XPLMFindDataRef("sim/joystick/joy_mapped_axis_avail");
+    bindings.lever = {XPLMFindDataRef("laminar/B738/engine/thrust1_leveler"),
+                      XPLMFindDataRef("laminar/B738/engine/thrust2_leveler")};
+    auto hasType = [](XPLMDataRef ref, XPLMDataTypeID type) {
+        return ref && (XPLMGetDataRefTypes(ref) & type);
+    };
+    auto writable = [&](XPLMDataRef ref, XPLMDataTypeID type) {
+        return hasType(ref, type) && XPLMCanWriteDataRef(ref);
+    };
+    bindings.valid = hasType(follow.lockDataref, xplmType_Float) &&
+                     hasType(follow.armDataref, xplmType_Float) &&
+                     hasType(bindings.speedMode, xplmType_Float) &&
+                     hasType(bindings.cfy, xplmType_Float) &&
+                     hasType(bindings.propMode, xplmType_IntArray) &&
+                     hasType(bindings.nativeAxes, xplmType_IntArray) &&
+                     hasType(bindings.lever[0], xplmType_Float) &&
+                     hasType(bindings.lever[1], xplmType_Float) &&
+                     writable(bindings.axis[0], xplmType_Float) &&
+                     writable(bindings.axis[1], xplmType_Float) &&
+                     writable(bindings.actuator, xplmType_FloatArray);
+    if (logMissing && !bindings.valid) {
+        logLine("FSC: manual throttle takeover unavailable: incomplete Zibo feedback or targets");
+    }
+}
+
 static bool resolveFscProfileBindings(bool logMissing, bool& missingRefs) {
     missingRefs = false;
 
@@ -3609,6 +3694,7 @@ static bool resolveFscProfileBindings(bool logMissing, bool& missingRefs) {
                         logMissing, "motor right_toe_brake_dataref", missingRefs);
     }
 
+    bindFscTakeover(logMissing);
     return !missingRefs;
 }
 
@@ -3619,6 +3705,8 @@ static void scheduleFscDeferredInit(std::chrono::seconds delay) {
 }
 
 static bool refreshFscProfile(bool logMissing) {
+    g_fscTakeover.reset();
+    g_fscTakeoverBindings = {};
     g_fscProfileActive.store(false);
     g_fscProfileId.clear();
     g_fscProfilePath.clear();
@@ -4633,6 +4721,7 @@ float flightLoopCallback(
             calibActive = g_fscCalib.active;
         }
         if (calibActive) {
+            g_fscTakeover.reset();
             updateFscCalibration(snapshot);
         } else if (g_fscProfileActive.load()) {
             auto now = std::chrono::steady_clock::now();
@@ -5071,9 +5160,11 @@ void handleFscPacket(uint8_t cmdByte, uint8_t dataByte) {
             break;
         case 0x24:  // throttle 1
             g_fscState.throttle1 = value;
+            ++g_fscState.throttleSequence[0];
             break;
         case 0x26:  // throttle 2
             g_fscState.throttle2 = value;
+            ++g_fscState.throttleSequence[1];
             break;
         case 0x2A:  // flaps (semi-pro)
             if (g_prefs.fsc.type == Prefs::FscType::SemiPro) {
@@ -5590,7 +5681,7 @@ void processFscState(const FscState& state) {
         resetThrottleFilter();
         resetThrottleAuthority();
     }
-    if (!throttleMotorActive) {
+    auto processThrottle = [&]() {
         if (!mapT1.defined || state.throttle1 < 0) {
             throttleFilter.lastRaw1 = -1;
             throttleAuthority.lastSeen1 = -1;
@@ -5984,6 +6075,114 @@ void processFscState(const FscState& state) {
             }
         };
 
+        const auto& takeoverBindings = g_fscTakeoverBindings;
+        if (takeoverBindings.selected) {
+            using Takeover = fsc::ThrottleTakeover;
+            Takeover::Inputs in;
+            in.now = now;
+            in.cycle = XPLMGetCycleNumber();
+            in.connection = state.connectionGeneration;
+            in.connected = fscIsConnected();
+            in.simOwned = throttleAuthority.mode != ThrottleControlMode::FollowHardware;
+            in.deadband = g_prefs.fsc.throttleDeadband;
+            in.smoothMs = g_prefs.fsc.throttleSmoothMs;
+            in.syncBand = g_prefs.fsc.throttleSyncBand;
+            auto sample = [&](const FscAxisMapping& mapping, int raw, uint64_t sequence,
+                              const std::optional<float>& position) -> Takeover::Sample {
+                int min = 0;
+                int max = 0;
+                if (!position || !getPrefIntByKey(mapping.sourceRefMin, min) ||
+                    !getPrefIntByKey(mapping.sourceRefMax, max)) {
+                    return {};
+                }
+                return {std::clamp(raw, std::min(min, max), std::max(min, max)), sequence, *position};
+            };
+            in.lever = {sample(mapT1, state.throttle1, state.throttleSequence[0], t1Direct),
+                        sample(mapT2, state.throttle2, state.throttleSequence[1], t2Direct)};
+
+            if (throttleFollow.armDataref && (throttleFollow.armDatarefType & xplmType_Float)) {
+                const float arm = XPLMGetDataf(throttleFollow.armDataref);
+                if (arm == 1) {
+                    in.authority = Takeover::Authority::Armed;
+                } else if (arm == 0 && takeoverBindings.valid) {
+                    const float speedMode = XPLMGetDataf(takeoverBindings.speedMode);
+                    if (std::isfinite(speedMode)) {
+                        in.authority = speedMode == 0 ? Takeover::Authority::Off : Takeover::Authority::ModeActive;
+                    }
+                }
+            }
+            if (takeoverBindings.valid) {
+                const float lock = XPLMGetDataf(throttleFollow.lockDataref);
+                if (lock == 0 || lock == 1) {
+                    in.locked = lock != 0;
+                }
+                if (in.authority != Takeover::Authority::Armed && (in.simOwned || in.locked.value_or(true))) {
+                    std::array<int, 22> nativeAxes{};
+                    std::array<int, 2> propMode{};
+                    const auto& reverse1 = g_fscProfileRuntime.axes[static_cast<size_t>(FscAxisId::Reverser1)];
+                    const auto& reverse2 = g_fscProfileRuntime.axes[static_cast<size_t>(FscAxisId::Reverser2)];
+                    const auto rev1 = reverse1.defined ? mapAxis(state.reverser1, reverse1) : std::nullopt;
+                    const auto rev2 = reverse2.defined ? mapAxis(state.reverser2, reverse2) : std::nullopt;
+                    in.forwardAvailable = rev1.value_or(0) <= 0.04f && rev2.value_or(0) <= 0.04f &&
+                        XPLMGetDataf(takeoverBindings.cfy) == 0 &&
+                        XPLMGetDatavi(takeoverBindings.propMode, propMode.data(), 0, propMode.size()) == 2 &&
+                        propMode[0] == 1 && propMode[1] == 1 &&
+                        XPLMGetDatavi(takeoverBindings.nativeAxes, nativeAxes.data(), 0, nativeAxes.size()) == 22 &&
+                        nativeAxes[4] <= 0 && nativeAxes[20] <= 0 && nativeAxes[21] <= 0;
+                    in.virtualLever = Takeover::Pair{XPLMGetDataf(takeoverBindings.lever[0]),
+                                                    XPLMGetDataf(takeoverBindings.lever[1])};
+                    Takeover::Pair actuator{};
+                    if (XPLMGetDatavf(takeoverBindings.actuator, actuator.data(), 0, actuator.size()) == 2) {
+                        in.actuator = actuator;
+                    }
+                }
+            }
+
+            const auto out = g_fscTakeover.update(in);
+            if (out.suppressLegacy) {
+                setThrottleMode(ThrottleControlMode::FollowSim, "manual_off_controller");
+                throttleAuthority.lastMove1 = {};
+                throttleAuthority.lastMove2 = {};
+                clearThrottlePostWriteWatch();
+                if (out.axis || out.actuator) {
+                    bool currentConnection;
+                    {
+                        std::lock_guard<std::mutex> stateLock(g_fscMutex);
+                        currentConnection = fscIsConnected() &&
+                            g_fscState.connectionGeneration == in.connection;
+                    }
+                    if (!currentConnection || XPLMGetDataf(throttleFollow.armDataref) != 0 ||
+                        XPLMGetDataf(takeoverBindings.speedMode) != 0 ||
+                        XPLMGetDataf(throttleFollow.lockDataref) != (out.actuator ? 0.0f : 1.0f)) {
+                        g_fscTakeover.reset();
+                        logLine("FSC: manual throttle takeover cancelled before dispatch");
+                        return;
+                    }
+                }
+                if (out.event != Takeover::Event::None) {
+                    constexpr std::array<const char*, 8> events{
+                        "", "align", "idle_probe", "alternate_probe", "released", "unlock_timeout",
+                        "cancelled", "paired"
+                    };
+                    const char* lockText = in.locked ? (*in.locked ? "1" : "0") : "n/a";
+                    logLine("FSC: manual throttle takeover " +
+                            std::string(events[static_cast<size_t>(out.event)]) + " lock=" + lockText);
+                }
+                if (out.axis) {
+                    XPLMSetDataf(takeoverBindings.axis[0], (*out.axis)[0]);
+                    XPLMSetDataf(takeoverBindings.axis[1], (*out.axis)[1]);
+                }
+                if (out.actuator) {
+                    auto values = *out.actuator;
+                    XPLMSetDatavf(takeoverBindings.actuator, values.data(), 0, values.size());
+                    if (out.event == Takeover::Event::Released || out.event == Takeover::Event::Paired) {
+                        logThrottleWriteback("manual_off", ThrottleControlMode::Handover, values[0], values[1]);
+                    }
+                }
+                return;
+            }
+        }
+
         switch (throttleAuthority.mode) {
             case ThrottleControlMode::FollowHardware:
                 if (lockActive) {
@@ -6142,6 +6341,9 @@ void processFscState(const FscState& state) {
         if (finishHandoverAfterWrite) {
             setThrottleMode(ThrottleControlMode::FollowHardware, "handover_complete");
         }
+    };
+    if (!throttleMotorActive) {
+        processThrottle();
     }
 
     static float dbgPrevRev1 = -1.0f;
@@ -7116,6 +7318,11 @@ void fscLoop() {
                 continue;
             }
             {
+                std::lock_guard<std::mutex> stateLock(g_fscMutex);
+                ++g_fscState.connectionGeneration;
+                g_fscState.throttleSequence = {};
+            }
+            {
                 std::lock_guard<std::mutex> lock(g_fscIoMutex);
                 g_fscFd.store(openedHandle);
             }
@@ -7261,6 +7468,7 @@ void startFsc() {
 }
 
 void stopFsc() {
+    g_fscTakeover.reset();
     if (!g_fscRunning.load()) {
         return;
     }
