@@ -79,3 +79,10 @@ cp -f build-win/win.xpl deploy/FSCB738TQ-Nextgen/64/win.xpl
 ## Copy to X-Plane
 - Copy the entire folder `deploy/FSCB738TQ-Nextgen` to `<X-Plane>/Resources/plugins/FSCB738TQ-Nextgen`.
 - The plugin is then located at `<X-Plane>/Resources/plugins/FSCB738TQ-Nextgen/64/<mac|lin|win>.xpl`.
+
+## Maintenance Toolkit release asset
+
+Run `python3 tools/make_mtk_manifest.py FSCB738TQ-Nextgen.v<version>.zip`
+(Python 3.11 or later) on the final ZIP. Attach the generated
+`FSCB738TQ-Nextgen-<version>-manifest.json` alongside that same ZIP in
+the stable GitHub release. MTK verifies both assets before installation.

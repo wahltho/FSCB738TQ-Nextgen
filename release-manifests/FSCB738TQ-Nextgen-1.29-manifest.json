@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "packageId": "wahltho.fscb738tq-nextgen",
+  "packageVersion": "1.29",
+  "releaseTag": "v1.29",
+  "channel": "stable",
+  "repository": "https://github.com/wahltho/FSCB738TQ-Nextgen",
+  "installScope": "xPlaneInstallation",
+  "layout": "directory",
+  "targetPath": "Resources/plugins/FSCB738TQ-Nextgen",
+  "supportedProducts": [
+    "zibo-737ng"
+  ],
+  "supportedPlatforms": [
+    "win-x64",
+    "osx-x64",
+    "osx-arm64",
+    "linux-x64"
+  ],
+  "restartRequired": true,
+  "archive": {
+    "fileName": "FSCB738TQ-Nextgen.v1.29.zip",
+    "rootPath": "FSCB738TQ-Nextgen",
+    "size": 1636933,
+    "sha256": "29d1e389cb0bab3288e6fa077e11c57e12feec1d48acffe7b33951c797ab1e5b"
+  },
+  "protectedPaths": [
+    "profiles/**",
+    "log/**"
+  ],
+  "files": [
+    {
+      "path": "64/lin.xpl",
+      "size": 620800,
+      "sha256": "dae63b6a74b8068d30ec21ba3a17e83151feb8c0e50f0c2dff980e6f4f7f8722"
+    },
+    {
+      "path": "64/mac.xpl",
+      "size": 972568,
+      "sha256": "efd0e75f3ddf846c69b880275f566cbee1b911f5b95256e81031b7fef8946ceb"
+    },
+    {
+      "path": "64/win.xpl",
+      "size": 3725211,
+      "sha256": "437b8d8e27061b27e1f0f25c3179584f31295b5499fc5f03a9b1c742f07f7802"
+    },
+    {
+      "path": "docs/FSC.md",
+      "size": 13463,
+      "sha256": "3550ad19c19f1c98ecd273be1fc01bb8487d026840420c8718b9a61bd3800875"
+    },
+    {
+      "path": "docs/FSCB738TQ-Nextgen.prf",
+      "size": 978,
+      "sha256": "8f9e68095ac7b8cadeda298030e975f5ec491eb03891d7bee4f31369893afe07"
+    },
+    {
+      "path": "docs/FSCB738TQ-Nextgen.prf.example",
+      "size": 2048,
+      "sha256": "7c6e397545d6742e253764c041fd9f85c7d48c10e7b478eae090b243467812b6"
+    },
+    {
+      "path": "docs/FSC_Aircraft_Profile_Schema.md",
+      "size": 11956,
+      "sha256": "e01b1ad808aeb1fee1047de8731cfcb30c5a782e6097bc4bdf179fdbf15f1809"
+    },
+    {
+      "path": "docs/FSC_User_Guide.md",
+      "size": 16508,
+      "sha256": "8dc9768061c982120d0a94e39557868f01ca7936525ad70af739413ca79426bb"
+    },
+    {
+      "path": "profiles/FSC_zibo_b738.json",
+      "size": 11049,
+      "sha256": "4c0396ee272ac8e0d5c2aa6a6ea9f8a6ed8c20400d279d974b10992281e094cc"
+    }
+  ]
+}

@@ -31,6 +31,18 @@ Provided "as is", without warranty of any kind. Use at your own risk; no liabili
    - `mac.xpl`, `lin.xpl`, `win.xpl`
 3. Start X-Plane and open **Plugins -> FSCB738TQ-Nextgen**.
 
+### Installing with the Maintenance Toolkit
+
+Select your Zibo aircraft, check releases and choose **FSC B737 Throttle Quadrant Nextgen**.
+Close X-Plane before installation or updates.
+
+For an older manual installation, check the plugin's `profiles/` folder first.
+Rename `zibo_b738.json` to `FSC_zibo_b738.json` if only the old name exists.
+If both exist, back them up, keep the desired configuration under the new name
+and move the duplicate outside `profiles/`. Duplicate profile IDs disable
+the hardware. MTK preserves existing profiles and logs during updates and
+repairs. The calibration and serial settings live in X-Plane's `Output/preferences/`.
+
 ## Quick Start
 1. Open the setup window (Plugins -> FSCB738TQ-Nextgen).
 2. Enable FSC and set the serial port/baud.
